@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 use std::{thread};
 use std::sync::mpsc::{self, Receiver, Sender};
 use egui::{Color32};
-use std::env;
 use egui_extras::{TableBuilder, Column};
 use std::time::Instant;
+use std::fs;
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
@@ -23,11 +23,11 @@ fn main() -> eframe::Result<()> {
 }
 
 #[derive(Debug, Clone)]
-struct FileData {
-    name: String,
-    path: String,
-    size: f64,
-    is_dir: bool,
+pub struct FileData {
+    pub name: String,
+    pub path: String,
+    pub size: f64,
+    pub is_dir: bool,
 }
 
 struct RustFind {
@@ -61,33 +61,35 @@ impl RustFind {
     }
 
     fn search(search_query: String, tx: Sender<Vec<FileData>>) {
-        let query = search_query.clone();
-
         let result_vec = Arc::new(Mutex::new(Vec::new()));
-        let result_clone = Arc::clone(&result_vec);
+        // let result_clone = Arc::clone(&result_vec);
 
-        let target_dir = RustFind::get_current_disk();
+        let disks = RustFind::get_all_disks();
 
-        let walker = WalkBuilder::new(target_dir)
-            .hidden(false)
-            .git_ignore(false)
-            .git_global(false)
-            .git_exclude(false)
-            .threads(4)
-            .build_parallel();
+        for disk in disks {
+            let query = search_query.clone();
+            let result_clone = Arc::clone(&result_vec);
 
-        walker.run(move || {
-            let results = Arc::clone(&result_clone);
-            let low_query = query.to_lowercase();
+            let walker = WalkBuilder::new(disk)
+                .hidden(false)
+                .git_ignore(false)
+                .git_global(false)
+                .git_exclude(false)
+                .threads(4)
+                .build_parallel();
 
-            Box::new(move |result| {
-                if let Ok(entry) = result {
-                    if entry.file_type().is_some_and(|ft| ft.is_file() || ft.is_dir()) {
-                        let file_name = entry.file_name().to_string_lossy();
-                        let path = entry.path().display().to_string();
-                        let normalized_path = path.replace('/', "\\").to_lowercase();
+            walker.run(move || {
+                let results = Arc::clone(&result_clone);
+                let low_query = query.to_lowercase();
 
-                        if file_name.to_lowercase().contains(&low_query) || normalized_path.contains(&low_query.replace('/', "\\")) {
+                Box::new(move |result| {
+                    if let Ok(entry) = result {
+                        let parse_low_query = RustFind::parse_request(&low_query);
+
+                        if entry.file_type().is_some_and(|ft| ft.is_file() || ft.is_dir()) {
+                            let file_name = entry.file_name().to_string_lossy();
+                            // let normalized_path = path.replace('/', "\\").to_lowercase();
+
                             let name = file_name.into_owned();
                             let path = entry.path().display().to_string();
                             let Ok(metadata) = entry.metadata() else {
@@ -103,14 +105,16 @@ impl RustFind {
                                 is_dir: is_dir,
                             };
 
-                            results.lock().unwrap().push(file_data);
+                            if RustFind::matches_query(&file_data, &parse_low_query) {
+                                results.lock().unwrap().push(file_data);
+
+                            }
                         }
                     }
-                }
-
-                ignore::WalkState::Continue
-            })
-        });
+                    ignore::WalkState::Continue
+                })
+            });
+        }
 
         let mut guard = result_vec.lock().unwrap();
         let results = std::mem::take(&mut *guard);
@@ -149,27 +153,114 @@ impl RustFind {
 
     fn search_index(&self, query: String) -> Vec<FileData> {
         let query = query.to_lowercase();
+        let groups = Self::parse_request(&query);
 
         self.index_data
             .iter()
-            .filter(|file| {
-                file.name.to_lowercase().contains(&query)
-                    || file.path.to_lowercase().contains(&query)
-            })
+            .filter(|file| Self::matches_query(file, &groups))
             .cloned()
             .collect()
     }
 
-    fn get_current_disk() -> String {
-        let current_dir = env::current_dir().unwrap();
+    fn get_all_disks() -> Vec<String> {
+        (b'A'..=b'Z')
+            .map(|letter| format!("{}:\\", letter as char))
+            .filter(|drive| fs::read_dir(drive).is_ok())
+            .collect()
+    }
 
-        let str_path = current_dir.to_str().unwrap().to_string();
+    fn parse_request(query: &String) -> Vec<Vec<&str>> {
+        query
+            .split('|')
+            .map(|group| {
+                group
+                    .split('&')
+                    .map(str::trim)
+                    .collect()
+            })
+            .collect()
+    }
 
-        let first_element: Vec<&str> = str_path.split(r"\").collect();
+    fn matches_query(file: &FileData, groups: &[Vec<&str>]) -> bool {
+        if groups == [[""]] {
+            return true
+        }
 
-        let mut res = first_element[0].to_string();
-        res.push_str(r"\");
-        res
+        let name = file.name.to_lowercase();
+        let path = file.path.to_lowercase();
+
+        groups.iter().any(|group| {
+            !group.is_empty() && group.iter().all(|term| {
+                !term.is_empty() && (
+                    name.contains(term) || path.contains(term)
+                )
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::{FileData, RustFind};
+
+    #[test]
+    fn qwe() {
+        let query = String::from("Hello & world");
+        let res = RustFind::parse_request(&query);
+        println!("{:#?}", res);
+        assert_eq!(res, [["Hello", "world"]]);
+
+        let query = String::from("Hello | world");
+        let res = RustFind::parse_request(&query);
+        println!("{:#?}", res);
+        assert_eq!(res, [["Hello"], ["world"]]);
+
+        let query = String::from("cat & dog | bird & fish");
+        let res = RustFind::parse_request(&query);
+        println!("{:#?}", res);
+        assert_eq!(res, [["cat", "dog"], ["bird", "fish"]]);
+    }
+
+    #[test]
+    fn asd() {
+        let strus = FileData {
+            name: String::from("hello.exe"),
+            path: String::from(r"C:\world\hello.exe"),
+            size: 64.0,
+            is_dir: false,
+        };
+        let query = String::from("asdasd & world | hello");
+        let query_vec = RustFind::parse_request(&query);
+        let res = RustFind::matches_query(&strus, &query_vec);
+        assert_eq!(res, true);
+
+        let query = String::from("hello & world | asdasd");
+        let query_vec = RustFind::parse_request(&query);
+        let res = RustFind::matches_query(&strus, &query_vec);
+        assert_eq!(res, true);
+
+        let query = String::from("asdasd & world");
+        let query_vec = RustFind::parse_request(&query);
+        let res = RustFind::matches_query(&strus, &query_vec);
+        assert_eq!(res, false);
+    }
+
+    #[test]
+    fn zxc() {
+        let file = FileData {
+            name: String::from("hook-datasets.cpython-313.pyc"),
+            path: String::from(
+                r"C:\Users\n1475\AppData\Roaming\Python\Python313\site-packages\_pyinstaller_hooks_contrib\stdhooks\__pycache__\hook-datasets.cpython-313.pyc"
+            ),
+            size: 0.0,
+            is_dir: false,
+        };
+
+        let query = String::from("hook & datasets");
+        let parsed = RustFind::parse_request(&query);
+
+        assert!(RustFind::matches_query(&file, &parsed));
+
     }
 }
 
@@ -328,7 +419,6 @@ impl eframe::App for RustFind {
             self.indexed = true;
             let start = self.indexing_start;
             if let Some(_) = start {
-                // let duration = start.unwrap().elapsed();
                 self.indexing_time = start.unwrap().elapsed().as_secs() as u32;
             }
 
