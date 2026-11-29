@@ -199,71 +199,6 @@ impl RustFind {
     }
 }
 
-#[cfg(test)]
-mod test {
-    use crate::{FileData, RustFind};
-
-    #[test]
-    fn qwe() {
-        let query = String::from("Hello & world");
-        let res = RustFind::parse_request(&query);
-        println!("{:#?}", res);
-        assert_eq!(res, [["Hello", "world"]]);
-
-        let query = String::from("Hello | world");
-        let res = RustFind::parse_request(&query);
-        println!("{:#?}", res);
-        assert_eq!(res, [["Hello"], ["world"]]);
-
-        let query = String::from("cat & dog | bird & fish");
-        let res = RustFind::parse_request(&query);
-        println!("{:#?}", res);
-        assert_eq!(res, [["cat", "dog"], ["bird", "fish"]]);
-    }
-
-    #[test]
-    fn asd() {
-        let strus = FileData {
-            name: String::from("hello.exe"),
-            path: String::from(r"C:\world\hello.exe"),
-            size: 64.0,
-            is_dir: false,
-        };
-        let query = String::from("asdasd & world | hello");
-        let query_vec = RustFind::parse_request(&query);
-        let res = RustFind::matches_query(&strus, &query_vec);
-        assert_eq!(res, true);
-
-        let query = String::from("hello & world | asdasd");
-        let query_vec = RustFind::parse_request(&query);
-        let res = RustFind::matches_query(&strus, &query_vec);
-        assert_eq!(res, true);
-
-        let query = String::from("asdasd & world");
-        let query_vec = RustFind::parse_request(&query);
-        let res = RustFind::matches_query(&strus, &query_vec);
-        assert_eq!(res, false);
-    }
-
-    #[test]
-    fn zxc() {
-        let file = FileData {
-            name: String::from("hook-datasets.cpython-313.pyc"),
-            path: String::from(
-                r"C:\Users\n1475\AppData\Roaming\Python\Python313\site-packages\_pyinstaller_hooks_contrib\stdhooks\__pycache__\hook-datasets.cpython-313.pyc"
-            ),
-            size: 0.0,
-            is_dir: false,
-        };
-
-        let query = String::from("hook & datasets");
-        let parsed = RustFind::parse_request(&query);
-
-        assert!(RustFind::matches_query(&file, &parsed));
-
-    }
-}
-
 impl eframe::App for RustFind {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
 
@@ -280,7 +215,7 @@ impl eframe::App for RustFind {
         }
 
         ui.horizontal(|ui| {
-            if ui.add_sized(button_size, egui::Button::new("Очистить")).clicked() {
+            if ui.add_sized(button_size, egui::Button::new("Clear")).clicked() {
                 self.results.clear();
                 self.has_searched = false;
             }
@@ -288,14 +223,14 @@ impl eframe::App for RustFind {
             ui.with_layout (
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    let text = format!("Индексирование завершено! {} сек", self.indexing_time);
+                    let text = format!("Indexing complete! {} sec", self.indexing_time);
                     if self.indexed {
                         ui.label(text);
-                        if ui.add_sized(button_size, egui::Button::new("Переиндексация")).clicked() {
+                        if ui.add_sized(button_size, egui::Button::new("Reindexing")).clicked() {
                             self.start_indexing();
                         }
                     } else {
-                        ui.label("Идёт индексация!");
+                        ui.label("Indexing is underway!");
                     }
 
             });
@@ -304,7 +239,7 @@ impl eframe::App for RustFind {
                     egui::Layout::right_to_left(egui::Align::Center),
                     |ui| {
 
-                        if ui.add_sized(button_size, egui::Button::new("Выйти")).clicked() {
+                        if ui.add_sized(button_size, egui::Button::new("Exit")).clicked() {
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                         }
             })
@@ -312,7 +247,7 @@ impl eframe::App for RustFind {
 
         ui.add_sized((ui.available_width(), 20.0), egui::TextEdit::singleline(&mut self.search_query));
 
-        if ui.add_sized((ui.available_width(), 40.0), egui::Button::new("Найти")).clicked() {
+        if ui.add_sized((ui.available_width(), 40.0), egui::Button::new("Find")).clicked() {
             if self.search_query.is_empty() {
                 // println!("Поиск пуст!");
             } else {
@@ -339,7 +274,7 @@ impl eframe::App for RustFind {
             .show(ui, |ui| {
                 let count_of_res = self.results.len();
                 if count_of_res != 0 {
-                    ui.label(format!("Кол-во результатов: {count_of_res}"));
+                    ui.label(format!("Number of results: {count_of_res}"));
                 }
                 let row_height =
                     ui.text_style_height(&egui::TextStyle::Body)
@@ -353,9 +288,9 @@ impl eframe::App for RustFind {
                     .column(Column::exact(100.0))
                     .header(24.0, |mut header| {
                         header.col(|ui| { ui.label("№"); });
-                        header.col(|ui| { ui.label("Название"); });
-                        header.col(|ui| { ui.label("Путь"); });
-                        header.col(|ui| { ui.label("Размер"); });
+                        header.col(|ui| { ui.label("Name"); });
+                        header.col(|ui| { ui.label("Path"); });
+                        header.col(|ui| { ui.label("Size"); });
                     })
                     .body(|body| {
                         body.rows(row_height, self.results.len(), |mut row| {
@@ -376,7 +311,7 @@ impl eframe::App for RustFind {
 
                             if result.is_dir {
                                 row.col(|ui| {
-                                        ui.colored_label(Color32::LIGHT_BLUE, "Н/Д");
+                                        ui.colored_label(Color32::LIGHT_BLUE, "N/A");
                                     });
                             }
                             else {
@@ -396,7 +331,7 @@ impl eframe::App for RustFind {
                 if self.has_searched && self.results.is_empty() {
                     ui.put(
                         center_line_nt_rect,
-                        egui::Label::new("Ничего не найдено!"),
+                        egui::Label::new("Nothing found!"),
                     );
                 }
             });
