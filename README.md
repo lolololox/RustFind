@@ -7,10 +7,10 @@
 - **System-wide search** - search for files and folders across all available drives.
 - **Fast indexed search** - build a search index once and use it to perform searches almost instantly.
 - **Flexible search queries** - use logical operators:
-  - `|` — OR: matches either condition.
-  - `&` — AND: matches both conditions.
+  - `|` - OR: matches either condition.
+  - `&` - AND: matches both conditions.
 - **No administrator privileges required** - runs without needing elevated permissions.
-- **Portable** — distributed as a standalone executable. No additional files or installation required.
+- **Portable** - distributed as a standalone executable. No additional files or installation required.
 
 ## Requirements
 
